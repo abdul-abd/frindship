@@ -9,22 +9,7 @@ import StarryNight from "./StarryNight";
 import Certificate from "./Certificate";
 import PhotoCarousel from "./PhotoCarousel";
 import FloatingPolaroids from "./FloatingPolaroids";
-
-// === Firebase Tracking ===
-import { initializeApp } from "firebase/app";
-import { getDatabase, ref, push } from "firebase/database";
-
-const firebaseConfig = {
-  apiKey: "YOUR_FIREBASE_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  databaseURL: "https://YOUR_PROJECT.firebaseio.com",
-  projectId: "YOUR_PROJECT",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "123456789",
-  appId: "1:123456789:web:abcdefghij",
-};
-const app = initializeApp(firebaseConfig);
-const db = getDatabase(app);
+import { analytics, logEvent } from "./firebase"; // Firebase
 
 export default function App() {
   const [windowSize, setWindowSize] = useState({
@@ -33,13 +18,20 @@ export default function App() {
   });
   const [playMusic, setPlayMusic] = useState(false);
   const [clickCount, setClickCount] = useState(0);
-  const [showPopup, setShowPopup] = useState(false);
+
   const [showSecretLetter, setShowSecretLetter] = useState(false);
+  const [showPopup, setShowPopup] = useState(false);
   const [showGifts, setShowGifts] = useState(false);
+
   const audioRef = useRef(null);
   const messageRef = useRef(null);
 
-  // Window resize for Confetti
+  // Track website opened
+  useEffect(() => {
+    logEvent(analytics, "website_opened");
+  }, []);
+
+  // Handle window resize for confetti
   useEffect(() => {
     const handleResize = () => {
       setWindowSize({ width: window.innerWidth, height: window.innerHeight });
@@ -52,40 +44,30 @@ export default function App() {
   useEffect(() => {
     if (playMusic && audioRef.current) {
       audioRef.current.play().catch(() => {});
+      logEvent(analytics, "music_played");
     }
   }, [playMusic]);
 
-  // Track clicks for secret and popup
+  // Handle click events for surprises
   useEffect(() => {
     if (clickCount === 3) {
       setShowSecretLetter(true);
-      logEvent("secret_letter_opened");
-    }
-    if (clickCount === 5) {
+      logEvent(analytics, "3_click_secret_opened");
+    } else if (clickCount === 5) {
       setShowPopup(true);
-      logEvent("popup_surprise_opened");
+      logEvent(analytics, "5_click_secret_opened");
     }
   }, [clickCount]);
 
-  // Firebase event logging
-  const logEvent = (eventName) => {
-    push(ref(db, "tracking"), {
-      event: eventName,
-      timestamp: new Date().toISOString(),
-    });
-  };
-
-  useEffect(() => {
-    logEvent("page_viewed");
-  }, []);
-
   const scrollToMessage = () => {
     messageRef.current.scrollIntoView({ behavior: "smooth" });
+    logEvent(analytics, "scrolled_to_heart_message");
   };
 
-  const handleGiftOpen = () => {
-    setShowGifts(true);
-    logEvent("digital_gifts_opened");
+  const handleGiftToggle = () => {
+    const newState = !showGifts;
+    setShowGifts(newState);
+    logEvent(analytics, newState ? "gifts_opened" : "gifts_closed");
   };
 
   return (
@@ -93,7 +75,7 @@ export default function App() {
       className="w-screen min-h-screen overflow-x-hidden bg-pink-50"
       onClick={() => {
         setClickCount((c) => c + 1);
-        logEvent("page_click");
+        logEvent(analytics, "page_clicked");
       }}
     >
       <HeartTrail /> {/* Floating hearts */}
@@ -153,10 +135,7 @@ export default function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 2 }}
-              onClick={() => {
-                setPlayMusic(true);
-                logEvent("music_started");
-              }}
+              onClick={() => setPlayMusic(true)}
             >
               🎵 Tap to Start Magic
             </motion.button>
@@ -182,8 +161,11 @@ export default function App() {
       {/* ===== Secret Letter (3 Clicks) ===== */}
       {showSecretLetter && (
         <SecretLetter
-          show={showSecretLetter}
-          onClose={() => setShowSecretLetter(false)}
+          show={true}
+          onClose={() => {
+            setShowSecretLetter(false);
+            logEvent(analytics, "3_click_secret_closed");
+          }}
         />
       )}
 
@@ -198,37 +180,29 @@ export default function App() {
       {/* ===== Magical Photo Carousel ===== */}
       <PhotoCarousel />
 
-      {/* ===== Digital Gifts Section ===== */}
-      <div className="relative w-screen min-h-screen bg-pink-100 flex flex-col items-center justify-center overflow-hidden">
-        {playMusic && <Petals />}
-        <h2 className="text-4xl font-bold text-pink-600 mb-6">🎁 A Surprise For You 🎁</h2>
-
-        {!showGifts && (
-          <button
-            className="px-8 py-4 bg-pink-500 text-white font-bold rounded-full shadow-lg hover:bg-pink-600"
-            onClick={handleGiftOpen}
-          >
-            Open Your Digital Gifts 💖
-          </button>
-        )}
+      {/* ===== Surprise Gift Section ===== */}
+      <div className="relative min-h-screen bg-pink-50 flex flex-col items-center justify-center">
+        <h2 className="text-3xl md:text-5xl font-bold text-pink-600 drop-shadow-lg mb-8">
+          🎁 Special Digital Gifts 🎁
+        </h2>
+        <motion.button
+          className="px-6 py-3 bg-pink-500 text-white rounded-full shadow-lg hover:bg-pink-600"
+          whileHover={{ scale: 1.1 }}
+          onClick={handleGiftToggle}
+        >
+          {showGifts ? "Hide Gifts" : "Open Gifts"}
+        </motion.button>
 
         {showGifts && (
           <motion.div
-            className="grid grid-cols-2 md:grid-cols-4 gap-10 mt-10"
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 1 }}
+            className="flex flex-wrap gap-8 mt-8 justify-center"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
           >
-            {["chocolate", "teddy", "flowers", "earrings"].map((gift, i) => (
-              <motion.img
-                key={gift}
-                src={`/gifts/${gift}.png`}
-                className="w-44 h-44 object-contain drop-shadow-xl hover:scale-110 transition-transform duration-300"
-                alt={gift}
-                animate={{ y: [0, -10, 0] }}
-                transition={{ repeat: Infinity, duration: 2 + i * 0.2 }}
-              />
-            ))}
+            <motion.img src="/gifts/chocolate.png" className="w-48" alt="Chocolate" />
+            <motion.img src="/gifts/earrings.png" className="w-48" alt="Earrings" />
+            <motion.img src="/gifts/teddy.png" className="w-48" alt="Teddy" />
+            <motion.img src="/gifts/flowers.png" className="w-48" alt="Flowers" />
           </motion.div>
         )}
       </div>
@@ -245,33 +219,33 @@ export default function App() {
         />
       </div>
 
-      {/* ===== 5 Click Popup Surprise ===== */}
+      {/* ===== 5 Click Popup ===== */}
       {showPopup && (
         <div className="fixed inset-0 flex items-center justify-center bg-black/60 z-50">
           <div className="bg-pink-100 p-8 rounded-3xl shadow-xl text-center max-w-lg relative">
             <button
-              className="absolute top-3 right-3 text-pink-600 font-bold"
-              onClick={() => setShowPopup(false)}
+              className="absolute top-2 right-3 text-pink-600 font-bold text-xl"
+              onClick={() => {
+                setShowPopup(false);
+                logEvent(analytics, "5_click_secret_closed");
+              }}
             >
               ✖
             </button>
-            <h2 className="text-3xl font-bold text-pink-600 mb-4">
-              🌸 Lavanya 🌸
-            </h2>
+            <h2 className="text-3xl font-bold text-pink-600 mb-4">🌸 Lavanya 🌸</h2>
             <p className="text-xl text-gray-800 mb-4">
-              This website exists because you are my <b>best friend forever</b> 💖  
-              Happy Friendship Day! 🎉
+              Thank you for being my bestest best friend ever 💖.  
+              No matter where life takes us, remember…  
+              You will always have a special place in my heart 🌸💫.
             </p>
-            <p className="text-lg text-gray-600">
-              – Forever your caring friend 💌
-            </p>
+            <p className="text-lg text-gray-600">– Forever your caring friend 💌</p>
           </div>
         </div>
       )}
 
-      {/* ===== Little Hunt Message ===== */}
-      <div className="text-center py-6 text-gray-500 text-sm">
-        💡 Hint: Tap anywhere 3 times or 5 times for secret surprises!  
+      {/* ===== Hints ===== */}
+      <div className="text-center py-10 text-gray-600 text-sm">
+        💡 Hint: Tap anywhere 3 times and 5 times for secret surprises!
       </div>
     </div>
   );
